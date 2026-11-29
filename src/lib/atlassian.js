@@ -19,6 +19,12 @@ async function asJson(res, what) {
   return res.json();
 }
 
+/** Log a failed optional lookup (visible in `forge logs`) and continue with a fallback value. */
+const warn = (what, fallback) => (err) => {
+  console.warn(`Rationale: ${what} failed: ${err?.message || err}`);
+  return fallback;
+};
+
 const jira = (r, opts) => api.asUser().requestJira(r, { headers: { Accept: 'application/json' }, ...opts });
 const confluence = (r, opts) => api.asUser().requestConfluence(r, { headers: { Accept: 'application/json' }, ...opts });
 
@@ -134,8 +140,8 @@ export async function getRelatedPages(issue) {
   const cql = `type = page AND (text ~ ${quoteQuery(key)}${topicClause}) ORDER BY lastmodified DESC`;
 
   const [linkedIds, found] = await Promise.all([
-    getLinkedPageIds(key).catch(() => []),
-    cqlSearch(cql).catch(() => []),
+    getLinkedPageIds(key).catch(warn('remote links', [])),
+    cqlSearch(cql).catch(warn('Confluence search', [])),
   ]);
 
   const via = new Map();
@@ -145,6 +151,8 @@ export async function getRelatedPages(issue) {
   const ids = [...via.keys()].slice(0, MAX_PAGES);
   const searchMeta = new Map(found.map((p) => [p.id, p]));
   const bodies = await Promise.allSettled(ids.map(getPageBody));
+  bodies.forEach((b, i) => { if (b.status === 'rejected') console.warn(`Rationale: reading page ${ids[i]} failed: ${b.reason?.message}`); });
+  console.log(`Rationale: ${key} pages linked=${linkedIds.length} found=${found.length} read=${bodies.filter((b) => b.status === 'fulfilled' && b.value).length}`);
   return bodies
     .map((r, i) => (r.status === 'fulfilled' && r.value ? { ...r.value, via: via.get(ids[i]) } : null))
     .filter(Boolean)
@@ -178,7 +186,7 @@ export async function searchTopic(topic, limit = 8) {
   const jql = `text ~ ${q} AND (comment ~ "decided" OR comment ~ "agreed" OR comment ~ "decision" OR resolution in ("Won't Do", "Won't Fix")) ORDER BY updated DESC`;
 
   const [pages, issues] = await Promise.all([
-    cqlSearch(cql, limit).catch(() => []),
+    cqlSearch(cql, limit).catch(warn('Confluence topic search', [])),
     jira(route`/rest/api/3/search/jql`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
