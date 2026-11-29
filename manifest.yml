@@ -1,0 +1,147 @@
+app:
+  id: ari:cloud:ecosystem::app/1460ff6d-eabc-4d1f-a748-53c178f5531a
+  runtime:
+    name: nodejs24.x
+
+modules:
+  rovo:agent:
+    - key: rationale-agent
+      name: Rationale
+      description: Explains why work is the way it is by tracing decisions across Jira
+        issues, comments and Confluence pages.
+      prompt: resource:agent-prompt;prompt.md
+      conversationStarters:
+        - Why is this issue the way it is?
+        - What was decided here, and what was rejected?
+        - Who made the key decisions on this work?
+        - Find past decisions about this topic
+        - Do any decisions here contradict each other?
+      followUpPrompt: Suggest short follow-up questions about related decisions, the
+        people involved, or open questions that were never resolved.
+      actions:
+        - get-decision-trail
+        - search-decisions
+        - get-decision-owners
+        - record-decision
+
+  rovo:mcp:
+    - key: rationale-mcp
+      name: Rationale
+      tools:
+        - get-decision-trail
+        - search-decisions
+        - get-decision-owners
+
+  action:
+    - key: get-decision-trail
+      name: Get decision trail
+      function: getDecisionTrail
+      actionVerb: GET
+      description: Gets the decisions, rejected options, open questions and sources for a Jira issue from its comments, history, linked issues and Confluence pages. Use when the user asks why an issue was built or decided a certain way.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key such as PROJ-123. Omit to use the issue the user is
+            viewing.
+    - key: search-decisions
+      name: Search decisions
+      function: searchDecisions
+      actionVerb: GET
+      description: Searches Confluence pages and Jira issues for past decisions about a topic, such as "caching" or "retry policy". Use when the user asks about a topic rather than a specific issue.
+      inputs:
+        topic:
+          title: Topic
+          type: string
+          required: true
+          description: Short keywords describing the subject of the decision.
+    - key: get-decision-owners
+      name: Get decision owners
+      function: getDecisionOwners
+      actionVerb: GET
+      description: Lists the people who made decisions on a Jira issue and its linked work, ranked by how many they made. Use when the user asks who decided something or who to talk to.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key such as PROJ-123. Omit to use the issue the user is
+            viewing.
+
+    - key: record-decision
+      name: Record decision
+      function: recordDecision
+      actionVerb: CREATE
+      description: Writes a decision as a comment on a Jira issue so the reasoning is kept. Only use after the user has confirmed the exact decision text and asked you to record it.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key such as PROJ-123. Omit to use the issue the user is viewing.
+        decision:
+          title: Decision
+          type: string
+          required: true
+          description: What was decided, in one sentence, e.g. "Cap webhook retries at 5 attempts".
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Why it was decided, without the word "because".
+        rejected:
+          title: Rejected alternatives
+          type: string
+          required: false
+          description: Options that were considered and ruled out, comma separated.
+
+  jira:issuePanel:
+    - key: rationale-panel
+      resource: panel
+      resolver:
+        function: panel-resolver
+      render: native
+      title: Rationale – why is it like this?
+      icon: resource:icons;rationale.svg
+
+  confluence:contentBylineItem:
+    - key: rationale-byline
+      resource: page-view
+      resolver:
+        function: panel-resolver
+      render: native
+      title: Decisions
+      tooltip: Decisions on this page and the Jira work that implements them
+      icon: resource:icons;rationale.svg
+
+  function:
+    - key: panel-resolver
+      handler: index.panelHandler
+    - key: getDecisionTrail
+      handler: index.getDecisionTrail
+    - key: searchDecisions
+      handler: index.searchDecisions
+    - key: getDecisionOwners
+      handler: index.getDecisionOwners
+    - key: recordDecision
+      handler: index.recordDecision
+
+resources:
+  - key: panel
+    path: src/frontend/index.jsx
+  - key: page-view
+    path: src/frontend/confluence.jsx
+  - key: agent-prompt
+    path: resource/agent
+  - key: icons
+    path: resource/icons
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.summary
+    - search:confluence
+    - read:page:confluence
